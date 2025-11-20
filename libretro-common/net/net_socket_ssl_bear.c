@@ -216,25 +216,10 @@ static bool process_inner(struct ssl_state *state, bool blocking)
    return true;
 }
 
-int ssl_socket_connect(void *state_data,
-      void *data, bool timeout_enable, bool nonblock)
+int ssl_socket_handshake(void *state_data)
 {
    struct ssl_state *state = (struct ssl_state*)state_data;
    unsigned bearstate;
-
-   if (timeout_enable)
-   {
-      if (!socket_connect_with_timeout(state->fd, data, 5000))
-         return -1;
-      /* socket_connect_with_timeout makes the socket non-blocking. */
-      if (!socket_set_block(state->fd, true))
-         return -1;
-   }
-   else
-   {
-      if (socket_connect(state->fd, data))
-         return -1;
-   }
 
    for (;;)
    {
@@ -243,12 +228,30 @@ int ssl_socket_connect(void *state_data,
 
       bearstate = br_ssl_engine_current_state(&state->sc.eng);
       if (bearstate & BR_SSL_SENDAPP)
-         break; /* handshake done */
+         break;
       if (bearstate & BR_SSL_CLOSED)
-         return -1; /* failed */
+         return -1;
    }
 
    return 1;
+}
+
+int ssl_socket_connect(void *state_data,
+      void *data, bool timeout_enable, bool nonblock)
+{
+   struct ssl_state *state = (struct ssl_state*)state_data;
+
+   if (timeout_enable)
+   {
+      if (!socket_connect_with_timeout(state->fd, data, 5000))
+         return -1;
+      if (!socket_set_block(state->fd, true))
+         return -1;
+   }
+   else if (socket_connect(state->fd, data))
+      return -1;
+
+   return ssl_socket_handshake(state_data);
 }
 
 ssize_t ssl_socket_receive_all_nonblocking(void *state_data,

@@ -134,25 +134,10 @@ error:
    return NULL;
 }
 
-int ssl_socket_connect(void *state_data,
-      void *data, bool timeout_enable, bool nonblock)
+int ssl_socket_handshake(void *state_data)
 {
    int ret, flags;
    struct ssl_state *state = (struct ssl_state*)state_data;
-
-   if (timeout_enable)
-   {
-      if (!socket_connect_with_timeout(state->net_ctx.fd, data, 5000))
-         return -1;
-      /* socket_connect_with_timeout makes the socket non-blocking. */
-      if (!socket_set_block(state->net_ctx.fd, true))
-         return -1;
-   }
-   else
-   {
-      if (socket_connect(state->net_ctx.fd, data))
-         return -1;
-   }
 
    if (mbedtls_ssl_config_defaults(&state->conf,
                MBEDTLS_SSL_IS_CLIENT,
@@ -173,11 +158,13 @@ int ssl_socket_connect(void *state_data,
       return -1;
 #endif
 
-   mbedtls_ssl_set_bio(&state->ctx, &state->net_ctx, mbedtls_net_send, mbedtls_net_recv, NULL);
+   mbedtls_ssl_set_bio(&state->ctx, &state->net_ctx,
+         mbedtls_net_send, mbedtls_net_recv, NULL);
 
    while ((ret = mbedtls_ssl_handshake(&state->ctx)) != 0)
    {
-      if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE)
+      if (ret != MBEDTLS_ERR_SSL_WANT_READ &&
+          ret != MBEDTLS_ERR_SSL_WANT_WRITE)
          return -1;
    }
 
@@ -188,6 +175,24 @@ int ssl_socket_connect(void *state_data,
    }
 
    return state->net_ctx.fd;
+}
+
+int ssl_socket_connect(void *state_data,
+      void *data, bool timeout_enable, bool nonblock)
+{
+   struct ssl_state *state = (struct ssl_state*)state_data;
+
+   if (timeout_enable)
+   {
+      if (!socket_connect_with_timeout(state->net_ctx.fd, data, 5000))
+         return -1;
+      if (!socket_set_block(state->net_ctx.fd, true))
+         return -1;
+   }
+   else if (socket_connect(state->net_ctx.fd, data))
+      return -1;
+
+   return ssl_socket_handshake(state_data);
 }
 
 ssize_t ssl_socket_receive_all_nonblocking(void *state_data,

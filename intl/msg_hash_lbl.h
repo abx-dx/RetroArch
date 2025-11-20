@@ -2623,6 +2623,18 @@ MSG_HASH(
    "network_cmd_port"
    )
 MSG_HASH(
+   MENU_ENUM_LABEL_NETWORK_SOCKS5_ENABLE,
+   "network_socks5_enable"
+   )
+MSG_HASH(
+   MENU_ENUM_LABEL_NETWORK_SOCKS5_SERVER,
+   "network_socks5_server"
+   )
+MSG_HASH(
+   MENU_ENUM_LABEL_NETWORK_SOCKS5_PORT,
+   "network_socks5_port"
+   )
+MSG_HASH(
    MENU_ENUM_LABEL_NETWORK_INFORMATION,
    "network_information"
    )

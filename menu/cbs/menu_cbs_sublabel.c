@@ -296,6 +296,11 @@ DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_playlist_manager_refresh_playlist, M
 DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_delete_playlist,               MENU_ENUM_SUBLABEL_DELETE_PLAYLIST)
 DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_network_settings_list,         MENU_ENUM_SUBLABEL_NETWORK_SETTINGS)
 DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_network_on_demand_thumbnails,  MENU_ENUM_SUBLABEL_NETWORK_ON_DEMAND_THUMBNAILS)
+#if defined(HAVE_NETWORKING) && !defined(EMSCRIPTEN)
+DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_network_socks5_enable,  MENU_ENUM_SUBLABEL_NETWORK_SOCKS5_ENABLE)
+DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_network_socks5_server,  MENU_ENUM_SUBLABEL_NETWORK_SOCKS5_SERVER)
+DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_network_socks5_port,   MENU_ENUM_SUBLABEL_NETWORK_SOCKS5_PORT)
+#endif
 DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_user_settings_list,            MENU_ENUM_SUBLABEL_USER_SETTINGS)
 DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_recording_settings_list,       MENU_ENUM_SUBLABEL_RECORDING_SETTINGS)
 DEFAULT_SUBLABEL_MACRO(action_bind_sublabel_frame_throttle_settings_list,  MENU_ENUM_SUBLABEL_FRAME_THROTTLE_SETTINGS)
@@ -5425,6 +5430,17 @@ int menu_cbs_init_bind_sublabel(menu_file_list_cbs_t *cbs,
          case MENU_ENUM_LABEL_NETWORK_ON_DEMAND_THUMBNAILS:
             BIND_ACTION_SUBLABEL(cbs, action_bind_sublabel_network_on_demand_thumbnails);
             break;
+#if defined(HAVE_NETWORKING) && !defined(EMSCRIPTEN)
+         case MENU_ENUM_LABEL_NETWORK_SOCKS5_ENABLE:
+            BIND_ACTION_SUBLABEL(cbs, action_bind_sublabel_network_socks5_enable);
+            break;
+         case MENU_ENUM_LABEL_NETWORK_SOCKS5_SERVER:
+            BIND_ACTION_SUBLABEL(cbs, action_bind_sublabel_network_socks5_server);
+            break;
+         case MENU_ENUM_LABEL_NETWORK_SOCKS5_PORT:
+            BIND_ACTION_SUBLABEL(cbs, action_bind_sublabel_network_socks5_port);
+            break;
+#endif
          case MENU_ENUM_LABEL_USER_SETTINGS:
             BIND_ACTION_SUBLABEL(cbs, action_bind_sublabel_user_settings_list);
             break;

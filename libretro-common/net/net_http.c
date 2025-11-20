@@ -111,6 +111,9 @@ struct http_t
 
    struct conn_pool_entry *conn;
    bool ssl;
+   bool proxy_enabled;
+   char *proxy_server;
+   unsigned proxy_port;
    bool request_sent;
 
    request_t request;
@@ -817,7 +820,11 @@ static struct conn_pool_entry *net_http_conn_pool_add(const char *domain, int po
    return entry;
 }
 
-struct http_t *net_http_new(struct http_connection_t *conn)
+struct http_t *net_http_new_with_proxy(
+      struct http_connection_t *conn,
+      bool proxy_enabled,
+      const char *proxy_server,
+      unsigned proxy_port)
 {
    struct http_t *state;
 
@@ -830,6 +837,10 @@ struct http_t *net_http_new(struct http_connection_t *conn)
 
    state->ssl  = conn->ssl;
    state->conn = NULL;
+
+   state->proxy_enabled = proxy_enabled;
+   state->proxy_server = proxy_server ? strdup(proxy_server) : NULL;
+   state->proxy_port   = proxy_port;
 
    state->request.domain        = strdup(conn->domain);
    state->request.path          = strdup(conn->path);
@@ -846,11 +857,16 @@ struct http_t *net_http_new(struct http_connection_t *conn)
    state->request.port          = conn->port;
 
    state->response.status  = -1;
-   state->response.buflen  = 64 * 1024;  /* Start with larger buffer to reduce reallocations */
+   state->response.buflen  = 64 * 1024;
    state->response.data    = (char*)malloc(state->response.buflen);
    state->response.headers = string_list_new();
 
    return state;
+}
+
+struct http_t *net_http_new(struct http_connection_t *conn)
+{
+   return net_http_new_with_proxy(conn, false, NULL, 0);
 }
 
 static void net_http_resolve(void *data)
@@ -901,18 +917,25 @@ static bool net_http_new_socket(struct http_t *state)
 {
    struct addrinfo *addr = NULL;
    struct dns_cache_entry *entry;
+   const char *connect_host = state->proxy_enabled
+      ? state->proxy_server : state->request.domain;
+   int connect_port = state->proxy_enabled
+      ? (int)state->proxy_port : state->request.port;
+
+   if (!connect_host || !*connect_host || connect_port <= 0 ||
+       connect_port > 65535)
+      return false;
 
 #ifdef HAVE_THREADS
    if (!dns_cache_lock)
       dns_cache_lock = slock_new();
    LOCK_DNS_CACHE();
 
-   /* need some place to create this, I guess */
    if (!conn_pool_lock)
       conn_pool_lock = slock_new();
 #endif
 
-   entry = net_http_dns_cache_find(state->request.domain, state->request.port);
+   entry = net_http_dns_cache_find(connect_host, connect_port);
    if (entry)
    {
       if (entry->valid)
@@ -923,26 +946,30 @@ static bool net_http_new_socket(struct http_t *state)
             UNLOCK_DNS_CACHE();
             return false;
          }
+
          addr = entry->addr;
          fd = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
          if (fd >= 0)
-            state->conn = net_http_conn_pool_add(state->request.domain, state->request.port, fd, state->ssl);
-         /* still waiting on thread */
+         {
+            state->conn = net_http_conn_pool_add(
+                  connect_host, connect_port, fd, state->ssl);
+            if (!state->conn)
+               socket_close(fd);
+         }
+
          UNLOCK_DNS_CACHE();
-         return (fd >= 0);
+         return (fd >= 0 && state->conn != NULL);
       }
       else
       {
-         /* still waiting on thread */
          UNLOCK_DNS_CACHE();
          return true;
       }
    }
    else
    {
-      entry = net_http_dns_cache_add(state->request.domain, state->request.port, NULL);
+      entry = net_http_dns_cache_add(connect_host, connect_port, NULL);
 #ifdef HAVE_THREADS
-      /* create the entry for it as an indicator that the request is underway */
       entry->thread = sthread_create(net_http_resolve, entry);
 #else
       net_http_resolve(entry);
@@ -950,17 +977,193 @@ static bool net_http_new_socket(struct http_t *state)
    }
 
    UNLOCK_DNS_CACHE();
-
    return true;
+}
+
+static bool net_http_socks5_handshake(int fd,
+      const char *target, unsigned port)
+{
+   uint8_t greeting[3] = {0x05, 0x01, 0x00};
+   uint8_t method[2];
+   uint8_t request[4 + 1 + 255 + 2];
+   uint8_t reply[4];
+   uint8_t discard[257];
+   size_t target_len;
+   size_t request_len = 0;
+
+   if (!target || !*target || !port || port > 65535)
+      return false;
+
+   if (!socket_send_all_blocking_with_timeout(
+            fd, greeting, sizeof(greeting), 5000, true))
+      return false;
+
+   if (!socket_receive_all_blocking_with_timeout(
+            fd, method, sizeof(method), 5000))
+      return false;
+
+   if (method[0] != 0x05 || method[1] != 0x00)
+      return false;
+
+   request[request_len++] = 0x05;
+   request[request_len++] = 0x01;
+   request[request_len++] = 0x00;
+
+   {
+      struct in_addr addr4;
+      if (inet_pton(AF_INET, target, &addr4) == 1)
+      {
+         request[request_len++] = 0x01;
+         memcpy(request + request_len, &addr4, sizeof(addr4));
+         request_len += sizeof(addr4);
+      }
+      else
+      {
+#ifdef HAVE_INET6
+         struct in6_addr addr6;
+         if (inet_pton(AF_INET6, target, &addr6) == 1)
+         {
+            request[request_len++] = 0x04;
+            memcpy(request + request_len, &addr6, sizeof(addr6));
+            request_len += sizeof(addr6);
+         }
+         else
+#endif
+         {
+            target_len = strlen(target);
+            if (!target_len || target_len > 255)
+               return false;
+
+            request[request_len++] = 0x03;
+            request[request_len++] = (uint8_t)target_len;
+            memcpy(request + request_len, target, target_len);
+            request_len += target_len;
+         }
+      }
+   }
+
+   request[request_len++] = (uint8_t)((port >> 8) & 0xff);
+   request[request_len++] = (uint8_t)(port & 0xff);
+
+   if (!socket_send_all_blocking_with_timeout(
+            fd, request, request_len, 5000, true))
+      return false;
+
+   if (!socket_receive_all_blocking_with_timeout(
+            fd, reply, sizeof(reply), 5000))
+      return false;
+
+   if (reply[0] != 0x05 || reply[1] != 0x00 || reply[2] != 0x00)
+      return false;
+
+   switch (reply[3])
+   {
+      case 0x01:
+         if (!socket_receive_all_blocking_with_timeout(
+                  fd, discard, 6, 5000))
+            return false;
+         break;
+#ifdef HAVE_INET6
+      case 0x04:
+         if (!socket_receive_all_blocking_with_timeout(
+                  fd, discard, 18, 5000))
+            return false;
+         break;
+#endif
+      case 0x03:
+      {
+         uint8_t len;
+         if (!socket_receive_all_blocking_with_timeout(
+                  fd, &len, 1, 5000))
+            return false;
+         if (!socket_receive_all_blocking_with_timeout(
+                  fd, discard, (size_t)len + 2, 5000))
+            return false;
+         break;
+      }
+      default:
+         return false;
+   }
+
+   return socket_set_block(fd, true);
 }
 
 static bool net_http_connect(struct http_t *state)
 {
-   struct addrinfo *addr = NULL, *next_addr = NULL;
+   struct addrinfo *addr = NULL;
+   struct addrinfo *next_addr = NULL;
    struct conn_pool_entry *conn = state->conn;
-   struct dns_cache_entry *dns_entry = net_http_dns_cache_find(state->request.domain, state->request.port);
-   /* we just used/added this in _new_socket above, if it's not there it's a big bug */
+   const char *connect_host = state->proxy_enabled
+      ? state->proxy_server : state->request.domain;
+   int connect_port = state->proxy_enabled
+      ? (int)state->proxy_port : state->request.port;
+   struct dns_cache_entry *dns_entry =
+      net_http_dns_cache_find(connect_host, connect_port);
+
+   if (!conn || !dns_entry || !dns_entry->valid || !dns_entry->addr)
+      return false;
+
    addr = dns_entry->addr;
+
+   if (state->proxy_enabled)
+   {
+      if (!state->proxy_server || !*state->proxy_server ||
+          !state->proxy_port || state->proxy_port > 65535)
+         goto proxy_error;
+
+#ifndef HAVE_SSL
+      if (state->ssl)
+         goto proxy_error;
+#endif
+
+      for (next_addr = addr; conn->fd >= 0; )
+      {
+         bool connected = socket_connect_with_timeout(
+               conn->fd, next_addr, 5000);
+
+         if (connected)
+            connected = net_http_socks5_handshake(
+                  conn->fd, state->request.domain,
+                  (unsigned)state->request.port);
+
+#ifdef HAVE_SSL
+         if (connected && state->ssl)
+         {
+            conn->ssl_ctx = ssl_socket_init(
+                  conn->fd, state->request.domain);
+
+            if (!conn->ssl_ctx ||
+                ssl_socket_handshake(conn->ssl_ctx) < 0)
+               connected = false;
+         }
+#endif
+
+         if (connected)
+         {
+            conn->connected = true;
+            return true;
+         }
+
+#ifdef HAVE_SSL
+         if (conn->ssl_ctx)
+         {
+            ssl_socket_free(conn->ssl_ctx);
+            conn->ssl_ctx = NULL;
+         }
+#endif
+         socket_close(conn->fd);
+         conn->fd = socket_next((void**)&next_addr);
+      }
+
+proxy_error:
+      if (conn->fd >= 0)
+         socket_close(conn->fd);
+      conn->fd = -1;
+      net_http_conn_pool_remove(conn);
+      state->conn = NULL;
+      state->err = true;
+      return false;
+   }
 
 #ifndef HAVE_SSL
    if (state->ssl)
@@ -968,22 +1171,16 @@ static bool net_http_connect(struct http_t *state)
 #else
    if (state->ssl)
    {
-      if (!conn)
-         return false;
-
-      for (next_addr = addr; conn->fd >= 0; conn->fd = socket_next((void**)&next_addr))
+      for (next_addr = addr; conn->fd >= 0;
+           conn->fd = socket_next((void**)&next_addr))
       {
-         if (!(conn->ssl_ctx = ssl_socket_init(conn->fd, state->request.domain)))
+         if (!(conn->ssl_ctx = ssl_socket_init(
+                     conn->fd, state->request.domain)))
          {
             socket_close(conn->fd);
             break;
          }
 
-         /* TODO: Properly figure out what's going wrong when the newer
-          timeout/poll code interacts with mbed and winsock
-          https://github.com/libretro/RetroArch/issues/14742 */
-
-         /* Temp fix, don't use new timeout/poll code for cheevos http requests */
          bool timeout = true;
 #ifdef __WIN32
          if (!strcmp(state->request.domain, "retroachievements.org"))
@@ -1002,31 +1199,32 @@ static bool net_http_connect(struct http_t *state)
             return true;
          }
       }
-      conn->fd    = -1; /* already closed */
-      net_http_conn_pool_remove(conn);
-      state->conn = NULL;
-      state->err  = true;
-      return false;
-   }
-   else
-#endif
-   {
-      for (next_addr = addr; conn->fd >= 0; conn->fd = socket_next((void**)&next_addr))
-      {
-         if (socket_connect_with_timeout(conn->fd, next_addr, 5000))
-         {
-            conn->connected = true;
-            return true;
-         }
 
-         socket_close(conn->fd);
-      }
-      conn->fd    = -1; /* already closed */
+      conn->fd = -1;
       net_http_conn_pool_remove(conn);
       state->conn = NULL;
-      state->err  = true;
+      state->err = true;
       return false;
    }
+#endif
+
+   for (next_addr = addr; conn->fd >= 0;
+        conn->fd = socket_next((void**)&next_addr))
+   {
+      if (socket_connect_with_timeout(conn->fd, next_addr, 5000))
+      {
+         conn->connected = true;
+         return true;
+      }
+
+      socket_close(conn->fd);
+   }
+
+   conn->fd = -1;
+   net_http_conn_pool_remove(conn);
+   state->conn = NULL;
+   state->err = true;
+   return false;
 }
 
 static void net_http_send_str(
@@ -1424,7 +1622,9 @@ bool net_http_update(struct http_t *state, size_t* progress, size_t* total)
 
    if (!state->conn)
    {
-      state->conn = net_http_conn_pool_find(state->request.domain, state->request.port);
+      if (!state->proxy_enabled)
+         state->conn = net_http_conn_pool_find(
+               state->request.domain, state->request.port);
       if (!state->conn)
       {
          if (!net_http_new_socket(state))
@@ -1497,19 +1697,28 @@ bool net_http_update(struct http_t *state, size_t* progress, size_t* total)
    if (response->part != P_DONE)
       return false;
 
-   for (_len = 0; (size_t)_len < response->headers->size; _len++)
+   if (state->proxy_enabled)
    {
-      if (string_is_equal_case_insensitive(response->headers->elems[_len].data, "connection: close"))
-      {
-         net_http_conn_pool_remove(state->conn);
-         state->conn = NULL;
-         break;
-      }
+      net_http_conn_pool_remove(state->conn);
+      state->conn = NULL;
    }
+   else
+   {
+      for (_len = 0; (size_t)_len < response->headers->size; _len++)
+      {
+         if (string_is_equal_case_insensitive(
+                  response->headers->elems[_len].data, "connection: close"))
+         {
+            net_http_conn_pool_remove(state->conn);
+            state->conn = NULL;
+            break;
+         }
+      }
 
-   if (state->conn)
-      state->conn->in_use = false;
-   state->conn = NULL;
+      if (state->conn)
+         state->conn->in_use = false;
+      state->conn = NULL;
+   }
 
    if (response->status >= 300 && response->status < 400)
    {
@@ -1608,6 +1817,8 @@ void net_http_delete(struct http_t *state)
       free(state->request.useragent);
    if (state->request.headers)
       free(state->request.headers);
+   if (state->proxy_server)
+      free(state->proxy_server);
    free(state);
 }
 

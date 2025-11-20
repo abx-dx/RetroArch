@@ -7846,6 +7846,30 @@ MSG_HASH(
    "stdin command interface."
    )
 MSG_HASH(
+   MENU_ENUM_LABEL_VALUE_NETWORK_SOCKS5_ENABLE,
+   "SOCKS5 Proxy"
+   )
+MSG_HASH(
+   MENU_ENUM_SUBLABEL_NETWORK_SOCKS5_ENABLE,
+   "Route HTTP and HTTPS connections through a SOCKS5 proxy."
+   )
+MSG_HASH(
+   MENU_ENUM_LABEL_VALUE_NETWORK_SOCKS5_SERVER,
+   "Proxy Server"
+   )
+MSG_HASH(
+   MENU_ENUM_SUBLABEL_NETWORK_SOCKS5_SERVER,
+   "Address or hostname of the SOCKS5 proxy."
+   )
+MSG_HASH(
+   MENU_ENUM_LABEL_VALUE_NETWORK_SOCKS5_PORT,
+   "Proxy Port"
+   )
+MSG_HASH(
+   MENU_ENUM_SUBLABEL_NETWORK_SOCKS5_PORT,
+   "TCP port of the SOCKS5 proxy."
+   )
+MSG_HASH(
    MENU_ENUM_LABEL_VALUE_NETWORK_ON_DEMAND_THUMBNAILS,
    "On-Demand Thumbnail Downloads"
    )

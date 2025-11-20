@@ -2,13 +2,7 @@ name: CI Generate Source Only Tarball
 
 # Trigger whenever a release and/or is created
 on:
-  release:
-    types:
-      - created
-  push:
-    tags:
-      - "v*.*"
-
+  workflow_dispatch:
 env:
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
 

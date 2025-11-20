@@ -59,6 +59,8 @@ const char *net_http_connection_url(struct http_connection_t *conn);
 const char* net_http_connection_method(struct http_connection_t* conn);
 
 struct http_t *net_http_new(struct http_connection_t *conn);
+struct http_t *net_http_new_with_proxy(struct http_connection_t *conn,
+      bool proxy_enabled, const char *proxy_server, unsigned proxy_port);
 
 /**
  * net_http_fd:

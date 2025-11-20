@@ -22,6 +22,9 @@
 #include <net/net_compat.h>
 #include <retro_timers.h>
 #include <retro_miscellaneous.h>
+#ifdef HAVE_NETWORKING
+#include "../configuration.h"
+#endif
 
 #ifdef RARCH_INTERNAL
 #include "../gfx/video_display_server.h"
@@ -48,6 +51,11 @@ struct http_handle
    } connection;
    enum http_status_enum status;
    bool error;
+#ifdef HAVE_NETWORKING
+   bool proxy_enabled;
+   unsigned proxy_port;
+   char proxy_server[NAME_MAX_LENGTH];
+#endif
    char connection_url[NAME_MAX_LENGTH];
 };
 
@@ -86,7 +94,12 @@ static int cb_http_conn_default(void *data_, size_t len)
    if (!network_init())
       return -1;
 
-   if (!(http->handle = net_http_new(http->connection.handle)))
+   if (!(http->handle = net_http_new_with_proxy(http->connection.handle,
+#ifdef HAVE_NETWORKING
+            http->proxy_enabled, http->proxy_server, http->proxy_port)))
+#else
+            false, NULL, 0)))
+#endif
    {
       http->error = true;
       return -1;
@@ -277,6 +290,22 @@ static void *task_push_http_transfer_generic(
    http->connection.cb       = &cb_http_conn_default;
    http->status              = HTTP_STATUS_CONNECTION_TRANSFER;
    http->error               = false;
+#ifdef HAVE_NETWORKING
+   {
+      settings_t *settings = config_get_ptr();
+      http->proxy_enabled = false;
+      http->proxy_port    = 0;
+      http->proxy_server[0] = '\0';
+      if (settings)
+      {
+         http->proxy_enabled = settings->bools.network_socks5_enable;
+         http->proxy_port    = settings->uints.network_socks5_port;
+         strlcpy(http->proxy_server,
+               settings->arrays.network_socks5_server,
+               sizeof(http->proxy_server));
+      }
+   }
+#endif
    http->connection_url[0]   = '\0';
 
    strlcpy(http->connection_url, url, sizeof(http->connection_url));

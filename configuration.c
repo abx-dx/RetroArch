@@ -1601,6 +1601,7 @@ static struct config_array_setting *populate_settings_array(
 
 #ifdef HAVE_NETWORKING
    SETTING_ARRAY("netplay_mitm_server",          settings->arrays.netplay_mitm_server, false, NULL, true);
+   SETTING_ARRAY("network_socks5_server",        settings->arrays.network_socks5_server, false, NULL, true);
    SETTING_ARRAY("webdav_url",                   settings->arrays.webdav_url, false, NULL, true);
    SETTING_ARRAY("webdav_username",              settings->arrays.webdav_username, false, NULL, true);
    SETTING_ARRAY("webdav_password",              settings->arrays.webdav_password, false, NULL, true);
@@ -2219,6 +2220,7 @@ static struct config_bool_setting *populate_settings_bool(
 #endif
 
 #ifdef HAVE_NETWORKING
+   SETTING_BOOL("network_socks5_enable",         &settings->bools.network_socks5_enable, true, DEFAULT_NETWORK_SOCKS5_ENABLE, false);
    SETTING_BOOL("netplay_show_only_connectable", &settings->bools.netplay_show_only_connectable, true, DEFAULT_NETPLAY_SHOW_ONLY_CONNECTABLE, false);
    SETTING_BOOL("netplay_show_only_installed_cores", &settings->bools.netplay_show_only_installed_cores, true, DEFAULT_NETPLAY_SHOW_ONLY_INSTALLED_CORES, false);
    SETTING_BOOL("netplay_show_passworded",       &settings->bools.netplay_show_passworded, true, DEFAULT_NETPLAY_SHOW_PASSWORDED, false);
@@ -2595,6 +2597,7 @@ static struct config_uint_setting *populate_settings_uint(
 #endif
 
 #ifdef HAVE_NETWORKING
+   SETTING_UINT("network_socks5_port",                &settings->uints.network_socks5_port, true, DEFAULT_NETWORK_SOCKS5_PORT, false);
    SETTING_UINT("netplay_ip_port",                    &settings->uints.netplay_port, true, RARCH_DEFAULT_PORT, false);
    SETTING_OVERRIDE(RARCH_OVERRIDE_SETTING_NETPLAY_IP_PORT);
    SETTING_UINT("netplay_max_connections",            &settings->uints.netplay_max_connections, true, DEFAULT_NETPLAY_MAX_CONNECTIONS, false);

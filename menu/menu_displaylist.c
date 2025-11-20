@@ -9238,6 +9238,26 @@ unsigned menu_displaylist_build_list(
                }
             }
 
+#if defined(HAVE_NETWORKING) && !defined(EMSCRIPTEN)
+            if (MENU_DISPLAYLIST_PARSE_SETTINGS_ENUM(list,
+                  MENU_ENUM_LABEL_NETWORK_SOCKS5_ENABLE,
+                  PARSE_ONLY_BOOL, false) == 0)
+               count++;
+
+            if (settings->bools.network_socks5_enable)
+            {
+               if (MENU_DISPLAYLIST_PARSE_SETTINGS_ENUM(list,
+                     MENU_ENUM_LABEL_NETWORK_SOCKS5_SERVER,
+                     PARSE_ONLY_STRING, false) == 0)
+                  count++;
+
+               if (MENU_DISPLAYLIST_PARSE_SETTINGS_ENUM(list,
+                     MENU_ENUM_LABEL_NETWORK_SOCKS5_PORT,
+                     PARSE_ONLY_UINT, false) == 0)
+                  count++;
+            }
+#endif
+
             if (MENU_DISPLAYLIST_PARSE_SETTINGS_ENUM(list,
                   MENU_ENUM_LABEL_STDIN_CMD_ENABLE,
                   PARSE_ONLY_BOOL, false) == 0)

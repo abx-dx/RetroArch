@@ -244,6 +244,7 @@ typedef struct settings
       unsigned savestate_max_keep;
       unsigned network_cmd_port;
       unsigned network_remote_base_port;
+      unsigned network_socks5_port;
       unsigned keymapper_port;
       unsigned cloud_sync_sync_mode;
       unsigned video_window_opacity;
@@ -527,6 +528,7 @@ typedef struct settings
       char audio_device[NAME_MAX_LENGTH];
       char camera_device[NAME_MAX_LENGTH];
       char netplay_mitm_server[NAME_MAX_LENGTH];
+      char network_socks5_server[NAME_MAX_LENGTH];
       char webdav_url[NAME_MAX_LENGTH];
       char webdav_username[NAME_MAX_LENGTH];
       char webdav_password[NAME_MAX_LENGTH];
@@ -940,6 +942,7 @@ typedef struct settings
       /* Network */
       bool network_buildbot_auto_extract_archive;
       bool network_buildbot_show_experimental_cores;
+      bool network_socks5_enable;
       bool network_on_demand_thumbnails;
       bool core_updater_auto_backup;
 

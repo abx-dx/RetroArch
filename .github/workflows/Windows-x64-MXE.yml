@@ -9,26 +9,32 @@ on:
 permissions:
   contents: read
 
-env:
-  ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: git.libretro.com:5050/libretro-infrastructure/libretro-build-mxe-win64-cross:gcc10
-      options: --user root
-
     steps:
     - uses: taiki-e/checkout-action@v1
 
     - name: Compile RA
       run: |
-        export MOC=/usr/lib/mxe/usr/x86_64-w64-mingw32.shared/qt5/bin/moc
-        ./configure --host=x86_64-w64-mingw32.shared
-        make clean
-        make -j$(getconf _NPROCESSORS_ONLN)
-
+        docker run --rm \
+          --user root \
+          -v "$GITHUB_WORKSPACE:/workspace" \
+          -w /workspace \
+          reallibretroretroarch/libretro-build-mxe-win64-cross:gcc10 \
+          sh -c '
+            export MOC=/usr/lib/mxe/usr/x86_64-w64-mingw32.shared/qt5/bin/moc
+            ./configure --host=x86_64-w64-mingw32.shared
+            make clean
+            make -j"$(getconf _NPROCESSORS_ONLN)"
+          '
     - name: Get short SHA
       id: slug
-      run: echo "::set-output name=sha8::$(echo ${GITHUB_SHA} | cut -c1-8)"
+      run: echo "sha8=$(printf '%s' "$GITHUB_SHA" | cut -c1-8)" >> "$GITHUB_OUTPUT"
+
+    - name: Upload Windows x64 artifact
+      uses: actions/upload-artifact@v6
+      with:
+        name: retroarch-windows-x64-mxe-${{ steps.slug.outputs.sha8 }}
+        path: retroarch.exe
+        if-no-files-found: error

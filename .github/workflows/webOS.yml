@@ -1,17 +1,7 @@
 name: CI webOS
 
 on:
-  push:
-    tags-ignore:
-      - '*'
-    branches:
-      - '*'
-  pull_request:
-  release:
-    types: [ published ]
-  repository_dispatch:
-    types: [ run_build ]
-
+  workflow_dispatch:
 env:
   PACKAGE_NAME: com.retroarch.webos
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
